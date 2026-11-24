@@ -199,6 +199,13 @@ class Settings(BaseSettings):
     # clustering only: windows whose voice prints are closer than this (cosine distance, 0 to 2) are the same
     # speaker. Only tried on synthetic voices; check it on your own recordings.
     diarization_cluster_distance: float = Field(default=0.6, gt=0, lt=2)
+    # The small speaker model for the `google` provider (an ONNX file run with onnxruntime, no torch). Empty:
+    # the default place, platform/data/models/speaker/. Without the file (or the `voice` extra) speaker
+    # matching is off.
+    speaker_onnx_model: Path | None = None
+    # How far apart (cosine distance) two groups of voice may be and still be one speaker, for that model.
+    # Tried on synthetic voices only: set it from real recordings.
+    speaker_onnx_cluster_distance: float = Field(default=0.55, gt=0, lt=2)
     ai_speaker_model: str = "speechbrain/spkrec-ecapa-voxceleb"
     # Cosine similarity a voice must reach to be given a name. NOT calibrated until you run
     # `python -m app.cli calibrate-speakers` on your own recordings. Higher means more "Unknown speaker".

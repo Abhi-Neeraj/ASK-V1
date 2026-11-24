@@ -14,6 +14,7 @@ class FakeCharacteristic implements WebBluetoothCharacteristic {
   reads: Array<() => Promise<Uint8Array>> = [];
   written: string[] = [];
   notifying = false;
+  properties: { writeWithoutResponse?: boolean } = {};
   log: string[];
   private listeners: Listener[] = [];
   constructor(
@@ -33,6 +34,10 @@ class FakeCharacteristic implements WebBluetoothCharacteristic {
     await new Promise((resolve) => setTimeout(resolve, 5));
     this.written.push(new TextDecoder().decode(value as Uint8Array));
     this.log.push(`write-end ${this.uuid}`);
+  }
+  async writeValueWithoutResponse(value: BufferSource): Promise<void> {
+    this.log.push(`write-no-reply ${this.uuid}`);
+    this.written.push(new TextDecoder().decode(value as Uint8Array));
   }
   async startNotifications(): Promise<WebBluetoothCharacteristic> {
     this.notifying = true;
@@ -224,6 +229,31 @@ describe("WebBluetoothLocketLink", () => {
       `write-start ${LOCKET_UUIDS.control}`,
       `write-end ${LOCKET_UUIDS.control}`,
     ]);
+  });
+
+  it("writes a quick command (a confirmation) without waiting for the locket's reply when the locket allows it", async () => {
+    const { device, chars, log } = fakeLocket();
+    const control = chars.get(LOCKET_UUIDS.control)!;
+    control.properties = { writeWithoutResponse: true };
+    const link = new WebBluetoothLocketLink(fakeBluetooth(device).bluetooth, () => true);
+    link.scan(() => undefined);
+    await flush();
+    await link.connect("dev-1");
+    await link.send("ACK SESSION000000001 32", { quick: true });
+    await link.send("TIME 1763114400000"); // everything else still gets a reply
+    expect(control.written).toEqual(["ACK SESSION000000001 32", "TIME 1763114400000"]);
+    expect(log).toEqual([`write-no-reply ${LOCKET_UUIDS.control}`, `write-start ${LOCKET_UUIDS.control}`, `write-end ${LOCKET_UUIDS.control}`]);
+  });
+
+  it("writes a quick command with a reply when the locket does not offer writes without one (an older locket)", async () => {
+    const { device, chars, log } = fakeLocket();
+    const link = new WebBluetoothLocketLink(fakeBluetooth(device).bluetooth, () => true);
+    link.scan(() => undefined);
+    await flush();
+    await link.connect("dev-1");
+    await link.send("ACK SESSION000000001 32", { quick: true });
+    expect(chars.get(LOCKET_UUIDS.control)?.written).toEqual(["ACK SESSION000000001 32"]);
+    expect(log).toEqual([`write-start ${LOCKET_UUIDS.control}`, `write-end ${LOCKET_UUIDS.control}`]);
   });
 
   it("passes AUDIO and STATUS notifications on, and stops when asked", async () => {

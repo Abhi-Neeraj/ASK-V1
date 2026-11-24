@@ -24,7 +24,7 @@ WORKDIR /app
 # The application runs from this folder rather than being installed, so only the dependencies
 # are installed here (the pinned ones in pyproject.toml, plus the PostgreSQL driver).
 COPY pyproject.toml ./
-RUN pip install ".[postgres,google]" \
+RUN pip install ".[postgres,google,voice]" \
     && if [ "$INSTALL_AI" = "true" ]; then \
          apt-get update \
          && apt-get install -y --no-install-recommends libsndfile1 \
@@ -32,6 +32,13 @@ RUN pip install ".[postgres,google]" \
          && pip install --index-url "$TORCH_INDEX" "torch==2.14.1" "torchaudio==2.11.0" \
          && pip install ".[ai]"; \
        fi
+
+# The small speaker model (WeSpeaker CAM++, 29 MB, from the sherpa-onnx releases). The build stops if the file is
+# not exactly the one whose checksum is pinned here.
+ARG SPEAKER_MODEL_URL=https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM%2B%2B.onnx
+ARG SPEAKER_MODEL_SHA256=7acd352a0372de23ce49379b02864833b7f3f501b4ea25248fc977389f08e5fc
+RUN mkdir -p /models/speaker \
+    && python -c "import hashlib,sys,urllib.request; u,h,o=sys.argv[1:4]; d=urllib.request.urlopen(u,timeout=300).read(); assert hashlib.sha256(d).hexdigest()==h,'speaker model checksum mismatch'; open(o,'wb').write(d)" "$SPEAKER_MODEL_URL" "$SPEAKER_MODEL_SHA256" "/models/speaker/wespeaker_en_voxceleb_CAM++.onnx"
 
 COPY alembic.ini ./
 COPY migrations ./migrations
@@ -46,6 +53,7 @@ USER ask
 ENV ASK_ENV=production \
     ASK_STORAGE_DIR=/data/recordings \
     ASK_AI_MODEL_DIR=/models \
+    ASK_SPEAKER_ONNX_MODEL=/models/speaker/wespeaker_en_voxceleb_CAM++.onnx \
     HF_HOME=/models/huggingface
 
 # Let a database that bills by the hour (the free Neon plan) go to sleep when nobody is using ASK: the worker stops

@@ -24,6 +24,7 @@ void printHelp() {
   Serial.println(F("  record                     (the same as one press of the button: starts, then stops)"));
   Serial.println(F("  wifi clear                 (forget the Wi-Fi network the phone gave for updates)"));
   Serial.println(F("  forget all                 (remove every phone paired with this locket)"));
+  Serial.println(F("  clear waiting              (delete the recordings waiting on the card for the phone; asks you to confirm)"));
   Serial.println(F("  reboot"));
 }
 
@@ -133,6 +134,23 @@ static void handle(const String& raw) {
   } else if (verb == "forget" && rest == "all") {
     ble_link::forgetAll();
     Serial.println(F("Every paired phone was removed. Pair again from the ASK app."));
+  } else if (verb == "clear" && (rest == "waiting" || rest == "waiting yes")) {
+    // Deletes recordings that were never delivered to a phone: only over the USB cable, and only after a second
+    // line that says so. The recordings of this start-up cannot be touched while one is being made.
+    if (status::busyRecording()) {
+      Serial.println(F("Refused: a recording is being made. Stop it first."));
+    } else if (!storage::ready()) {
+      Serial.println(F("Refused: the memory card is not ready."));
+    } else if (rest == "waiting") {
+      Serial.printf("%lu recording part(s) are waiting on the card for the phone. This DELETES them and cannot be undone.\n"
+                    "To go ahead type exactly: clear waiting yes\n",
+                    (unsigned long)(storage::pendingCount() + storage::untimedCount()));
+    } else {
+      const uint32_t removed = storage::removeAll(kDirPending) + storage::removeAll(kDirUntimed);
+      sender::forgetMeeting();
+      Serial.printf("Deleted %lu waiting recording part(s). %lu left.\n", (unsigned long)removed,
+                    (unsigned long)(storage::pendingCount() + storage::untimedCount()));
+    }
   } else if (verb == "reboot") {
     ESP.restart();
   } else {

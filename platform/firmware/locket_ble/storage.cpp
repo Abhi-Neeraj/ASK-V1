@@ -202,6 +202,43 @@ bool removeFile(const char* dir, const char* name) {
   return gone;
 }
 
+uint32_t removeAll(const char* dir) {
+  static char names[16][ask::kClipNameBytes];  // static: the console's stack is small
+  uint32_t removed = 0;
+  for (int round = 0; round < 400; round++) {
+    uint32_t count = 0;
+    {
+      Lock lock;
+      if (!lock.held() || !mounted) break;
+      File folder = SD.open(dir);
+      if (!folder) break;
+      // Collect a few names, close the listing, then remove them: a folder is never changed while it is being read.
+      for (File entry = folder.openNextFile(); entry && count < 16; entry = folder.openNextFile()) {
+        ask::ClipName parsed;
+        if (!entry.isDirectory() && ask::clip_name_parse(entry.name(), &parsed) &&
+            strlen(entry.name()) < sizeof(names[0])) {
+          strcpy(names[count++], entry.name());
+        }
+        entry.close();
+      }
+      folder.close();
+    }
+    if (count == 0) break;
+    uint32_t gone = 0;
+    for (uint32_t i = 0; i < count; i++) {
+      Lock lock;
+      if (!lock.held() || !mounted) break;
+      const String full = path(dir, names[i]);
+      if (SD.remove(full.c_str()) || !SD.exists(full.c_str())) gone++;
+    }
+    removed += gone;
+    if (gone == 0) break;  // nothing could be removed: do not go round for ever
+    vTaskDelay(pdMS_TO_TICKS(5));  // let the other tasks (and the idle task) run between rounds
+  }
+  recount();
+  return removed;
+}
+
 size_t readAt(const char* dir, const char* name, uint64_t offset, uint8_t* buffer, size_t length) {
   Lock lock;
   if (!lock.held() || !mounted || remountWanted) return 0;

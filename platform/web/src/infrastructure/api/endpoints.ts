@@ -11,6 +11,7 @@ import type {
   LocketRegistered,
   MemberOut,
   Page,
+  PersonOut,
   RecordingDetailOut,
   RecordingOut,
   Role,
@@ -107,6 +108,21 @@ export function endpoints(client: ApiClient, tokens: TokenStore) {
     cancelInvitation: (id: string) => client.request<void>("DELETE", `/api/invitations/${enc(id)}`),
     updateMember: (userId: string, patch: { role?: Role; isActive?: boolean }) =>
       client.request<MemberOut>("PATCH", `/api/members/${enc(userId)}`, { json: patch }),
+
+    // --- voices: the people the locket should recognise ---------------------------------------
+    listPeople: () => client.request<PersonOut[]>("GET", "/api/people"),
+    createPerson: (displayName: string) => client.request<PersonOut>("POST", "/api/people", { json: { displayName } }),
+    /** The person agrees (or withdraws, which deletes their voice profile). `statement` is the exact wording shown. */
+    recordConsent: (id: string, granted: boolean, statement?: string) =>
+      client.request<PersonOut>("POST", `/api/people/${enc(id)}/consent`, { json: { granted, statement } }),
+    /** One voice sample: a 16-bit WAV of 3 to 30 seconds. The server keeps only numbers made from it. */
+    addVoiceSample: (id: string, wav: Uint8Array) =>
+      client.request<PersonOut>("POST", `/api/people/${enc(id)}/enroll`, {
+        body: wav as BodyInit,
+        headers: { "Content-Type": "audio/wav" },
+      }),
+    deleteVoiceProfile: (id: string) => client.request<void>("DELETE", `/api/people/${enc(id)}/voice-profile`),
+    deletePerson: (id: string) => client.request<void>("DELETE", `/api/people/${enc(id)}`),
 
     workspaceSummary: () => client.request<WorkspaceSummary>("GET", "/api/summary"),
   };

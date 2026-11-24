@@ -101,8 +101,11 @@ export default function Recording() {
 
   const manager = canManage(user);
   const segments = recording.transcript?.segments ?? [];
-  const numbers = new Map<string, number>();
-  segments.forEach((s) => numbers.has(s.speakerLabel) || numbers.set(s.speakerLabel, numbers.size + 1));
+  // A voice nobody was recognised as is "Unknown speaker" (numbered only when there are several of them).
+  const unknown = new Map<string, number>();
+  segments.forEach((s) => s.person || unknown.has(s.speakerLabel) || unknown.set(s.speakerLabel, unknown.size + 1));
+  const whoSpoke = (s: (typeof segments)[number]) =>
+    s.person?.name ?? (unknown.size > 1 ? `Unknown speaker ${unknown.get(s.speakerLabel)}` : "Unknown speaker");
 
   return (
     <Page title={formatDate(recording.startedAt)} subtitle={`${recording.deviceName} · ${formatDuration(recording.durationMs)}`} back>
@@ -136,7 +139,7 @@ export default function Recording() {
       {segments.map((s) => (
         <View key={s.id} style={styles.line}>
           <Text style={styles.who}>
-            {s.person?.name ?? `Speaker ${numbers.get(s.speakerLabel)}`} · {clock(s.startMs)}
+            {whoSpoke(s)} · {clock(s.startMs)}
           </Text>
           <Text style={uiText.body}>{s.text}</Text>
         </View>

@@ -232,6 +232,40 @@ describe("RecordingCapture", () => {
     }
   });
 
+  it("a_confirmation_that_has_to_be_tried_again_says_how_far_we_are_by_then", async () => {
+    vi.useFakeTimers();
+    try {
+      const { deliver, sent, link } = capture();
+      const original = link.send;
+      let failures = 1;
+      link.send = async (command, options) => {
+        if (failures-- > 0) throw new Error("GATT operation already in progress");
+        return original(command, options);
+      };
+      const blocks = audioBlocks(64);
+      deliver(frame("START", 0));
+      blocks.slice(0, 32).forEach((b, i) => deliver(frame("AUDIO", i + 1, b))); // its write fails
+      blocks.slice(32, 40).forEach((b, i) => deliver(frame("AUDIO", i + 33, b))); // and more arrives meanwhile
+      await vi.advanceTimersByTimeAsync(400);
+      expect(sent).toEqual([`ACK ${SID} 40`]); // the second try says 40, not the 32 it failed to say
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("writes_confirmations_and_resend_requests_as_quick_commands", () => {
+    const { deliver, link } = capture();
+    const options: unknown[] = [];
+    link.send = async (_command, option) => {
+      options.push(option);
+    };
+    const blocks = audioBlocks(33);
+    deliver(frame("START", 0));
+    blocks.slice(0, 32).forEach((b, i) => deliver(frame("AUDIO", i + 1, b)));
+    deliver(frame("AUDIO", 40, blocks[0])); // a gap: asks for a resend
+    expect(options).toEqual([{ quick: true }, { quick: true }]);
+  });
+
   it("asks_from_the_start_for_a_session_it_never_saw", () => {
     const { deliver, sent } = capture();
     deliver(frame("AUDIO", 7, audioBlocks(1)[0]));

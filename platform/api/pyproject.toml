@@ -29,6 +29,10 @@ postgres = ["psycopg[binary]==3.3.6"]
 # Google Cloud Speech-to-Text and Gemini (ASK_AI_PROVIDER=google). Installed and imported here, but only ever
 # run against stand-in clients: no request has been sent to Google from this machine.
 google = ["google-cloud-speech==2.41.0", "google-genai==3.3.0"]
+# The small speaker model for who-spoke-when and naming enrolled people with the `google` provider (no torch):
+# an ONNX file (WeSpeaker CAM++, 29 MB, downloaded by the container build and checked against its published
+# checksum) run with onnxruntime, with its input features made by kaldi-native-fbank. See app/ai/onnx_speaker.py.
+voice = ["onnxruntime==1.31.0", "kaldi-native-fbank==1.23.3"]
 # Real speech models for the processing worker (ASK_AI_PROVIDER=local). These exact versions were installed
 # together on Windows (Python 3.11, CPU only) and `pip check` was clean; faster-whisper and speechbrain were
 # then run on real audio (see platform/docs/AI.md for what was and was not run: pyannote.audio is installed

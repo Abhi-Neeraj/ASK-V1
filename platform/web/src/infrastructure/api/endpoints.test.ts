@@ -77,6 +77,12 @@ describe("endpoints", () => {
     await api.cancelInvitation("i1");
     await api.updateMember("u2", { role: "manager" });
     await api.workspaceSummary();
+    await api.listPeople();
+    await api.createPerson("Priya Rao");
+    await api.recordConsent("p1", true, "I agree.");
+    await api.addVoiceSample("p1", new Uint8Array([82, 73, 70, 70]));
+    await api.deleteVoiceProfile("p1");
+    await api.deletePerson("p1");
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       "GET /api/auth/me",
       "POST /api/auth/logout",
@@ -101,6 +107,12 @@ describe("endpoints", () => {
       "DELETE /api/invitations/i1",
       "PATCH /api/members/u2",
       "GET /api/summary",
+      "GET /api/people",
+      "POST /api/people",
+      "POST /api/people/p1/consent",
+      "POST /api/people/p1/enroll",
+      "DELETE /api/people/p1/voice-profile",
+      "DELETE /api/people/p1",
     ]);
     expect(JSON.parse(String(calls[12].init.body))).toEqual({ nonce: "00".repeat(16), proof: "ab".repeat(32) });
     expect(JSON.parse(String(calls[15].init.body))).toEqual({ maxUsers: 2 });

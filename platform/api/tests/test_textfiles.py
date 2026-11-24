@@ -38,16 +38,16 @@ def test_lines_and_speaker_numbering() -> None:
         segment(3, 3_726_000, "SPEAKER_02", "Named.", person=ana),
     ]
     assert transcription_txt(lines, {ana: "Ana"}) == (
-        "[00:00:05] Speaker 1: Hello.\n"
-        "[00:01:05] Speaker 2: Hi there.\n"
-        "[01:02:05] Speaker 1: Bye.\n"
+        "[00:00:05] Unknown speaker 1: Hello.\n"
+        "[00:01:05] Unknown speaker 2: Hi there.\n"
+        "[01:02:05] Unknown speaker 1: Bye.\n"
         "[01:02:06] Ana: Named.\n"
     )
 
 
-def test_an_unknown_person_falls_back_to_the_speaker_number() -> None:
+def test_an_unknown_person_falls_back_to_unknown_speaker() -> None:
     lines = [segment(0, 0, "SPEAKER_00", "Hi.", person=uuid.uuid4())]
-    assert transcription_txt(lines, {}) == "[00:00:00] Speaker 1: Hi.\n"
+    assert transcription_txt(lines, {}) == "[00:00:00] Unknown speaker: Hi.\n"
 
 
 def test_no_segments_gives_an_empty_file() -> None:
@@ -77,7 +77,7 @@ def test_transcription_txt_downloads_with_names(  # type: ignore[no-untyped-def]
     assert got.status_code == 200
     assert got.headers["content-type"].startswith("text/plain")
     assert 'filename="transcription.txt"' in got.headers["content-disposition"]
-    assert got.text == "[00:00:00] Ana: Hello.\n[00:00:01] Speaker 2: Hi.\n"
+    assert got.text == "[00:00:00] Ana: Hello.\n[00:00:01] Unknown speaker: Hi.\n"
 
 
 def test_placeholder_is_marked(setup, recording_id: str, db: Session) -> None:  # type: ignore[no-untyped-def]

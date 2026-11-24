@@ -22,10 +22,12 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+from app.ai import onnx_speaker
 from app.ai.local import read_pcm16_mono
 from app.ai.types import (
     AsrSegment,
     Diarization,
+    Diarizer,
     Provider,
     ProviderUnavailableError,
     Transcription,
@@ -357,17 +359,31 @@ def build_google(settings: Settings) -> Provider:
         raise ProviderUnavailableError(" ".join(missing))
     speech = GoogleSpeech(settings)
     summarizer = GeminiSummarizer(settings) if settings.gemini_api_key is not None else None
+    # The small speaker model, when this server has it: who spoke when, and who it was (voice prints of the
+    # people enrolled), for recordings of any length. Without it Google's own labels are all there is.
+    voice = onnx_speaker.build(settings)
+    if voice is not None:
+        embedder: onnx_speaker.OnnxEmbedder | None = voice[0]
+        diarizer: Diarizer = voice[1]
+        speaker_note = "Speakers are told apart, and enrolled people named, by the on-server speaker model."
+    else:
+        embedder = None
+        diarizer = GoogleDiarizer(speech)
+        speaker_note = (
+            f"{onnx_speaker.unavailable_reason(settings)} "
+            "Speaker labels exist only for recordings up to 12 seconds (longer ones go in parallel pieces)."
+        )
     notes = (
         *missing,
         "Audio is sent to Google Cloud Speech-to-Text and transcripts to Gemini.",
-        "Speaker labels exist only for recordings up to 12 seconds (longer ones go in parallel pieces).",
+        speaker_note,
     )
     return Provider(
         name="google",
         placeholder=False,
         transcriber=speech,
-        diarizer=GoogleDiarizer(speech),
-        embedder=None,
+        diarizer=diarizer,
+        embedder=embedder,
         notes=notes,
         summarizer=summarizer,
     )

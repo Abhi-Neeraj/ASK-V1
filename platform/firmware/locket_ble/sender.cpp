@@ -65,8 +65,10 @@ static TaskHandle_t task = nullptr;
 static volatile uint32_t lastSent = 0;
 static char activeId[17] = "";
 static uint32_t refused = 0;  // frames the Bluetooth stack would not take since the last stall note (for the log)
+static uint32_t commandsAtNote = 0;  // ble_link::commandsReceived() at the last stall note (for the log)
 
 static const uint32_t kEndRepeatMs = 10000;  // send END again if the phone has not acknowledged it
+static volatile bool forgetWanted = false;
 
 void wake() {
   if (task != nullptr) xTaskNotifyGive(task);
@@ -91,6 +93,11 @@ const char* state() {
 }
 
 const char* sessionId() { return activeId; }
+
+void forgetMeeting() {
+  forgetWanted = true;  // done by the sender task itself: it alone touches `meeting`
+  wake();
+}
 uint32_t lastSeq() { return lastSent; }
 
 // --- reading the card --------------------------------------------------------------------------------------
@@ -334,6 +341,13 @@ static void run(void*) {
   for (;;) {
     Message c;
     while (xQueueReceive(commands, &c, 0) == pdTRUE) handle(c);
+    if (forgetWanted) {
+      forgetWanted = false;
+      forgetCache();
+      meeting.active = false;
+      meeting.endSent = false;
+      activeId[0] = '\0';
+    }
 
     if (!ble_link::connected() || ota::running() || !storage::ready()) {
       ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
@@ -367,10 +381,12 @@ static void run(void*) {
       // acked = the phone's last confirmation, sent = the last frame handed to Bluetooth, refused = how often the
       // stack had no room. Many refusals mean the radio is the bottleneck; none means the phone stopped confirming.
       Serial.printf("[SEND] the phone went quiet: sending meeting %s again from frame %lu (it confirmed %lu, last sent %lu, "
-                    "stack refused %lu, link %s)\n",
+                    "stack refused %lu, phone writes since the last note %lu, link %s)\n",
                     meeting.id, (unsigned long)rewindTo, (unsigned long)meeting.acked, (unsigned long)lastSent,
-                    (unsigned long)refused, ble_link::connected() ? "up" : "down");
+                    (unsigned long)refused, (unsigned long)(ble_link::commandsReceived() - commandsAtNote),
+                    ble_link::connected() ? "up" : "down");
       refused = 0;
+      commandsAtNote = ble_link::commandsReceived();
       meeting.next = rewindTo;
       meeting.endSent = false;
       meeting.progressMs = millis();

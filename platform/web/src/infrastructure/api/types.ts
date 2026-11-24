@@ -103,6 +103,20 @@ export type UploadAck = {
 
 export type FirmwareLatest = { version: string; sizeBytes: number; sha256: string; downloadUrl: string };
 
+/** Someone the locket should recognise by voice. Not an account: people here never sign in. */
+export type PersonOut = {
+  id: string;
+  displayName: string;
+  consentStatus: "pending" | "granted" | "revoked";
+  consentRecordedAt: string | null;
+  /** Enough samples, made by the speaker model now in use: this person can be recognised. */
+  enrolled: boolean;
+  enrolledAt: string | null;
+  sampleCount: number;
+  samplesRequired: number;
+  voiceOutdated: boolean;
+};
+
 export type MemberOut = { id: string; name: string; email: string | null; role: Role; isActive: boolean };
 
 export type InvitationOut = {

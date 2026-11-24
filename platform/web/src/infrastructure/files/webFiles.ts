@@ -16,22 +16,38 @@ const KEPT = ["ASK/pending/", "ASK/rejected/"];
 const kept = (path: string) => KEPT.some((dir) => path.startsWith(dir));
 const asBytes = (data: Uint8Array | string) => (typeof data === "string" ? new TextEncoder().encode(data) : data);
 
-/** "ASK/<recordingId>/audio.wav" -> "ASK-<first 8 of the id>-audio.wav", so downloads do not overwrite each other. */
-function downloadName(path: string): string {
+const two = (n: number) => String(n).padStart(2, "0");
+const stamp = (d: Date) =>
+  `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+
+/**
+ * "ASK/<recordingId>/audio.wav" -> "ASK-<first 8 of the id>-<date>-<time>-audio.wav". Every download gets a name of its
+ * own, even a recording downloaded twice (a part sent again after a hiccup): the browser asks "Download file again?"
+ * for a name it has already used, and the page then waits behind that question. `taken` holds the names handed out in
+ * this page's life; a second download within the same second gets -2, -3 ... before the file's own name.
+ */
+function downloadName(path: string, now: Date, taken: Set<string>): string {
   const parts = path.split("/");
   const file = parts.pop() ?? "file";
   const folder = parts.pop();
-  return folder && folder !== "ASK" ? `ASK-${folder.slice(0, 8)}-${file}` : file;
+  if (!folder || folder === "ASK") return file;
+  const prefix = `ASK-${folder.slice(0, 8)}-${stamp(now)}`;
+  let name = `${prefix}-${file}`;
+  for (let n = 2; taken.has(name); n += 1) name = `${prefix}-${n}-${file}`;
+  taken.add(name);
+  return name;
 }
 
 export function makeWebFiles(
   store: KeyValueStore,
   download: (name: string, data: Uint8Array | string) => void,
+  now: () => Date = () => new Date(),
 ): LocalFiles {
+  const taken = new Set<string>();
   return {
     write: async (path, data) => {
       if (kept(path)) await store.put(path, asBytes(data));
-      else download(downloadName(path), data);
+      else download(downloadName(path, now(), taken), data);
     },
     read: async (path) => (kept(path) ? store.get(path) : null),
     list: async (dir) => {

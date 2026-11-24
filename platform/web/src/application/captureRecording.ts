@@ -30,7 +30,7 @@ const ACK_EVERY = 32;
 // A repeated frame (the locket went back because a confirmation never reached it) is answered with the last
 // confirmation again, at most this often, or the locket would resend the same frames forever.
 const REACK_EVERY_MS = 500;
-const RETRY_ACK_MS = 400; // a confirmation whose write failed is tried again this soon, up to twice
+const RETRY_ACK_MS = 400; // a confirmation whose write failed is tried again this soon, up to three times
 const SAMPLE_RATE = 16000;
 const BLOCK_MS = (SAMPLES_PER_BLOCK / SAMPLE_RATE) * 1000;
 
@@ -55,6 +55,7 @@ export class RecordingCapture {
   private readonly askedUnknown = new Set<string>();
   private readonly blocksPerPart: number;
   private readonly now: () => number;
+  private lastWarnAt = -Infinity;
 
   constructor(
     private readonly link: LocketLink,
@@ -84,13 +85,37 @@ export class RecordingCapture {
     return this.active ? { sessionId: this.active.sessionId, seq: this.active.next } : null;
   }
 
-  private send(command: string, retries = 0): void {
-    this.link.send(command).catch(() => {
-      // A write can fail while the radio is busy ("operation already in progress"). A confirmation is cumulative, so
-      // trying it again a moment later is always safe; a RESEND is never repeated late (it could rewind the locket
-      // after it moved on), the next gap or reconnect asks again.
-      if (retries > 0) setTimeout(() => this.send(command, retries - 1), RETRY_ACK_MS);
+  /** A RESEND is never repeated late (it could rewind the locket after it moved on): the next gap or reconnect asks
+   *  again. Both kinds of command are written without waiting for the locket's reply where it allows that. */
+  private send(command: string): void {
+    this.link.send(command, { quick: true }).catch((error: unknown) => this.writeFailed(error));
+  }
+
+  /** Tell the locket how far we are. A write can fail while the radio is busy ("operation already in progress"), so it
+   *  is tried again a moment later, saying how far we are THEN: a confirmation is cumulative, so this is always safe,
+   *  and a late repeat can never say less than an earlier one. */
+  private confirm(active: Active, retries = 3): void {
+    if (active.next <= 1) return;
+    this.link.send(ack(active.sessionId, active.next - 1), { quick: true }).catch((error: unknown) => {
+      this.writeFailed(error);
+      if (retries > 0) setTimeout(() => this.active === active && this.confirm(active, retries - 1), RETRY_ACK_MS);
     });
+  }
+
+  /** The confirmation of the END frame lets the locket delete the meeting from its card: it is tried again too. */
+  private confirmEnd(command: string, retries = 3): void {
+    this.link.send(command, { quick: true }).catch((error: unknown) => {
+      this.writeFailed(error);
+      if (retries > 0) setTimeout(() => this.confirmEnd(command, retries - 1), RETRY_ACK_MS);
+    });
+  }
+
+  /** Nothing on the screen (the page must stay as it is): a line in the browser's console says what went wrong. */
+  private writeFailed(error: unknown): void {
+    const now = this.now();
+    if (now - this.lastWarnAt < 2000) return;
+    this.lastWarnAt = now;
+    console.warn("[ask] a message to the locket could not be written:", error instanceof Error ? error.message : error);
   }
 
   private askFrom(active: Active): void {
@@ -152,7 +177,7 @@ export class RecordingCapture {
     if (active.sinceAck >= ACK_EVERY) {
       active.sinceAck = 0;
       active.lastAckAt = this.now();
-      this.send(ack(active.sessionId, active.next - 1), 2);
+      this.confirm(active);
     }
     if (active.blocks.length >= this.blocksPerPart) this.emit(active, false);
   }
@@ -161,7 +186,7 @@ export class RecordingCapture {
     const now = this.now();
     if (active.next <= 1 || now - active.lastAckAt < REACK_EVERY_MS) return;
     active.lastAckAt = now;
-    this.send(ack(active.sessionId, active.next - 1), 2);
+    this.confirm(active);
   }
 
   private end(active: Active, sequence: number): void {
@@ -173,7 +198,7 @@ export class RecordingCapture {
     this.active = null;
     active.saving
       .then(() => {
-        if (!active.failed) this.send(ack(active.sessionId, sequence), 2);
+        if (!active.failed) this.confirmEnd(ack(active.sessionId, sequence));
       })
       .catch(() => undefined);
   }

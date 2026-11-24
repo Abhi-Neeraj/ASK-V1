@@ -155,6 +155,35 @@ phone downloads `transcription.txt` and `summary.txt` as its local backup.
 - **Verified only with stand-in clients** (`tests/test_google_provider.py`, `tests/test_pipeline_summary.py`).
   No request has been sent to Google or Gemini from this machine; there are no keys here.
 
+### Who spoke, and who it was, with the Google provider (the small speaker model)
+
+Google's own speaker labels only work inside one request (about 12 seconds here), so the locket's 30-second parts
+had none. With the **`voice` extra** installed and the **speaker model file** in place, the `google` provider also
+separates and names speakers on the server, without torch:
+
+- **Model:** WeSpeaker CAM++ (`wespeaker_en_voxceleb_CAM++.onnx`, 29.3 MB, trained on VoxCeleb), from the sherpa-onnx
+  releases (`speaker-recongition-models`). The container build downloads it and stops unless its SHA-256 is
+  `7acd352a0372de23ce49379b02864833b7f3f501b4ea25248fc977389f08e5fc` (the published checksum). Locally it lives in
+  `platform/data/models/speaker/`; `ASK_SPEAKER_ONNX_MODEL` points elsewhere. Run with onnxruntime; features by
+  kaldi-native-fbank. Code: `app/ai/onnx_speaker.py`.
+- **Who spoke when** (`OnnxClusteringDiarizer`, **experimental**): loudness finds the speech, a voice print is taken of
+  each 1.5 second window, windows that sound alike are grouped (`ASK_SPEAKER_ONNX_CLUSTER_DISTANCE`, 0.55). Two
+  people talking at once are not separated.
+- **Who it was:** each separated speaker's print is compared with the enrolled people's prints (same company,
+  consent granted, same model) using the existing matching (`ASK_SPEAKER_MATCH_THRESHOLD`, `..._MARGIN`). Below the
+  threshold or not clear of the runner-up: "Unknown speaker". A speaker with under
+  `ASK_SPEAKER_MIN_SPEECH_SECONDS` of speech in a part is not named.
+- **Enrollment:** the People screen ("Voices", under You) adds a person, records their consent (the exact words shown
+  are stored), and takes 3 to 10 samples of 3 to 30 seconds. Only the numbers are kept.
+- **Checked on:** the two synthetic Windows voices only (`tests/real/test_real_onnx_speaker.py`): same voice 0.84 to
+  0.92 similar, different voices 0.34 to 0.42; the conversation was separated correctly; an unenrolled voice stayed
+  unknown. That is an easy case. **Nothing is known about real people, other languages, the locket's microphone or a
+  noisy room until it is run on consented recordings.** The thresholds are uncalibrated (see "The default threshold is
+  not calibrated" below). It is never identity verification.
+- **Speed:** on a laptop one second of audio costs about 0.07 s of one processor core (a 20-second conversation was
+  separated in about 2 seconds, plus about 1 second to name the speakers). A small free server is much slower:
+  measure it.
+
 ## Real models (`ASK_AI_PROVIDER=local`)
 
 | Capability | Library (pinned) | Weights | Licence | Access | Size on disk |

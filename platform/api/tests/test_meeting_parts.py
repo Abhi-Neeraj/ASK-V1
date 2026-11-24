@@ -78,8 +78,8 @@ def test_the_saved_files_cover_the_whole_meeting(app, acme) -> None:  # type: ig
         transcript = employee.get(f"/api/recordings/{recording_id}/transcription.txt")
         assert transcript.status_code == 200, transcript.text
         assert transcript.text == (
-            "[00:00:01] Speaker 1: We will ship the report on Friday.\n"
-            "[00:01:01] Speaker 1: Priya sends the budget on Wednesday.\n"
+            "[00:00:01] Unknown speaker: We will ship the report on Friday.\n"
+            "[00:01:01] Unknown speaker: Priya sends the budget on Wednesday.\n"
         )
         summary = employee.get(f"/api/recordings/{recording_id}/summary.txt")
         assert summary.status_code == 200, summary.text
@@ -95,7 +95,7 @@ def test_a_recording_on_its_own_is_unchanged(app, acme) -> None:  # type: ignore
     )  # speaker numbers stay for a recording on its own
     assert setup["employee"].get(f"/api/recordings/{only}/summary.txt").text == "ONLY SUMMARY\n"
     assert setup["employee"].get(f"/api/recordings/{only}/transcription.txt").text == (
-        "[00:00:01] Speaker 1: Just one short note.\n"
+        "[00:00:01] Unknown speaker: Just one short note.\n"
     )
 
 

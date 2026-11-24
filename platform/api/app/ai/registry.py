@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 
+from app.ai import onnx_speaker
 from app.ai.google import build_google, missing_settings
 from app.ai.local import build_local, local_capabilities
 from app.ai.stub import NOTES as STUB_NOTES
@@ -35,10 +36,11 @@ def capabilities(settings: Settings) -> Capabilities:
             diarization=(
                 settings.google_application_credentials is not None or settings.google_stt_api_key is not None
             ),
-            speaker_matching=False,
+            speaker_matching=onnx_speaker.available(settings),
             notes=(
                 *missing,
                 "Audio is sent to Google Cloud Speech-to-Text; summaries are written by Gemini.",
+                *((reason,) if (reason := onnx_speaker.unavailable_reason(settings)) else ()),
             ),
         )
     if settings.ai_provider == "stub":

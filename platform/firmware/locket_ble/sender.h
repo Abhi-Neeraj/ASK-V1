@@ -17,6 +17,7 @@ void wake();  // a part was just finished, or the phone (re)connected: look at t
 void onCommand(const askble::Command& c);  // ACK / RESEND / TIME from the phone, already parsed by the caller
 const char* state();  // "idle", "recording", "sending", "updating" for STATUS
 const char* sessionId();  // the meeting being sent, or "" if none
+void forgetMeeting();     // the waiting recordings were cleared from the card: drop the one being sent
 uint32_t lastSeq();       // the last frame sent
 
 }  // namespace sender

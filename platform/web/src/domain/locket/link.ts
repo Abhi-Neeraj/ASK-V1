@@ -20,8 +20,10 @@ export interface LocketLink {
   bond(): Promise<void>;
   /** The BOND_PROOF value (64 hex), readable only over the bonded, encrypted link. */
   readProof(): Promise<string>;
-  /** Write one CONTROL command. */
-  send(command: string): Promise<void>;
+  /** Write one CONTROL command. `quick` (a confirmation or a resend request, which the locket does not answer) is
+   *  written without waiting for the locket's reply when the locket allows that: the reply needs a buffer in the
+   *  locket's radio, which is exactly what runs out while it is sending audio. */
+  send(command: string, options?: { quick?: boolean }): Promise<void>;
   onStatus(listener: (text: string) => void): () => void;
   onAudio(listener: (frame: Uint8Array) => void): () => void;
 }

@@ -13,6 +13,9 @@ uint16_t mtu();        // the negotiated packet size
 // Sends one frame on AUDIO. False if no phone can receive it now (not connected, or the link is busy).
 bool notifyAudio(const uint8_t* frame, size_t length);
 void notifyStatus(const char* text);
+// How many CONTROL writes have reached the locket since power-on (for the log: tells "the phone's confirmations
+// arrive but are not understood" from "they never arrive").
+uint32_t commandsReceived();
 // Called from the Bluetooth task for every CONTROL write, one command per call.
 void setCommandHandler(void (*handler)(const char* line));
 void forgetCurrent();  // FORGET: drop the pairing of the phone that asked

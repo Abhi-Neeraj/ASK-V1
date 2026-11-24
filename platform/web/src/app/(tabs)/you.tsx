@@ -28,6 +28,7 @@ export default function You() {
         <>
           <ScreenSection>Team</ScreenSection>
           <Row label="Team" second="Invite people, change roles" onPress={() => router.push("/team")} />
+          <Row label="Voices" second="People the locket should recognise by voice" onPress={() => router.push("/people")} />
         </>
       ) : null}
 

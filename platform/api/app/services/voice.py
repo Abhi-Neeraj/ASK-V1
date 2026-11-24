@@ -10,6 +10,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai import onnx_speaker
 from app.ai.registry import capabilities
 from app.ai.types import Embedding
 from app.config import Settings
@@ -22,6 +23,8 @@ def expected_model(settings: Settings) -> str | None:
     """The voice model this server would use to enroll or match, known without loading it.
     None when there is no speaker model, in which case no profile can be called out of date."""
     if capabilities(settings).speaker_matching:
+        if settings.ai_provider == "google":
+            return onnx_speaker.MODEL_NAME  # the small on-server speaker model
         return settings.ai_speaker_model[:80]
     return None
 

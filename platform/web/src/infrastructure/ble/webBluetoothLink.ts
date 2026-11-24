@@ -20,6 +20,8 @@ export type WebBluetoothCharacteristic = {
   value?: DataView | null;
   readValue(): Promise<DataView>;
   writeValueWithResponse(value: BufferSource): Promise<void>;
+  writeValueWithoutResponse?(value: BufferSource): Promise<void>;
+  properties?: { writeWithoutResponse?: boolean };
   startNotifications(): Promise<WebBluetoothCharacteristic>;
   addEventListener(type: "characteristicvaluechanged", listener: (event: ValueEvent) => void): void;
   removeEventListener(type: "characteristicvaluechanged", listener: (event: ValueEvent) => void): void;
@@ -204,8 +206,16 @@ export class WebBluetoothLocketLink implements LocketLink {
     );
   }
 
-  async send(command: string): Promise<void> {
-    await this.run(() => this.characteristic(LOCKET_UUIDS.control).writeValueWithResponse(new TextEncoder().encode(command)));
+  async send(command: string, options: { quick?: boolean } = {}): Promise<void> {
+    const data = new TextEncoder().encode(command);
+    await this.run(() => {
+      const control = this.characteristic(LOCKET_UUIDS.control);
+      // Without a reply when the locket allows it (a locket flashed before 2026-11-22 does not: it is told with one).
+      if (options.quick && control.properties?.writeWithoutResponse && control.writeValueWithoutResponse) {
+        return control.writeValueWithoutResponse(data);
+      }
+      return control.writeValueWithResponse(data);
+    });
   }
 
   private monitor(uuid: string, listener: (value: DataView) => void): () => void {

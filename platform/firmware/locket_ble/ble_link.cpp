@@ -220,8 +220,11 @@ class ServerEvents : public BLEServerCallbacks {
   void onMtuChanged(BLEServer*, ble_gap_conn_desc*, uint16_t mtu) override { peerMtu = mtu; }
 };
 
+static volatile uint32_t commandsSeen = 0;
+
 class ControlWrites : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic* c, ble_gap_conn_desc* desc) override {
+    commandsSeen = commandsSeen + 1;
 #if ASK_TEST_NO_PASSKEY
     const bool trusted = true;  // TEST ONLY: no encryption in the no-code mode
     (void)desc;
@@ -298,7 +301,11 @@ bool begin(const String& productId) {
 #if ASK_TEST_NO_PASSKEY
   // TEST ONLY: plain characteristics. Nothing asks the phone's system to pair or encrypt, so there is no pairing
   // dialog, no bond to go stale, and no step that can fail with a "stack status" error.
-  BLECharacteristic* control = service->createCharacteristic(kControl, BLECharacteristic::PROPERTY_WRITE);
+  // WRITE_NR too (2026-11-22): the phone's confirmations are sent as writes WITHOUT a reply. A reply needs a buffer in
+  // this radio's pool, which is what runs out while it streams audio ("ble_att_svr_pkt rc=6"), and the phone's
+  // browser waits for every reply before it sends the next confirmation.
+  BLECharacteristic* control =
+      service->createCharacteristic(kControl, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
   control->setCallbacks(&controlWrites);
   proofChar = service->createCharacteristic(kBondProof, BLECharacteristic::PROPERTY_READ);
   proofChar->setCallbacks(&proofReads);
@@ -306,8 +313,8 @@ bool begin(const String& productId) {
       kStatus, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
 #else
   BLECharacteristic* control = service->createCharacteristic(
-      kControl, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_ENC |
-                    BLECharacteristic::PROPERTY_WRITE_AUTHEN);
+      kControl, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR |
+                    BLECharacteristic::PROPERTY_WRITE_ENC | BLECharacteristic::PROPERTY_WRITE_AUTHEN);
   control->setCallbacks(&controlWrites);
   proofChar = service->createCharacteristic(
       kBondProof, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_READ_ENC |
@@ -337,6 +344,7 @@ bool begin(const String& productId) {
 }
 
 bool connected() { return linkUp && encrypted; }
+uint32_t commandsReceived() { return commandsSeen; }
 uint16_t mtu() { return peerMtu; }
 
 // Straight to the stack (not BLECharacteristic::notify, which gives no result and walks lists the Bluetooth task

@@ -24,7 +24,7 @@ import threading
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
@@ -121,16 +121,32 @@ class Pipeline:
             work = self._load(job)
             with self._lease(job) as lost:
                 path = self._stage(job, "validating", lambda: self._validate(work))
-                transcription = self._stage(
-                    job, "transcribing", lambda: self.provider.transcriber.transcribe(path)
-                )
-                self._check(lost)
-
-                diarization: Diarization | None = None
-                if self.provider.diarizer is not None:
-                    diarizer = self.provider.diarizer
-                    diarization = self._stage(job, "diarizing", lambda: diarizer.diarize(path))
+                diarizer = self.provider.diarizer
+                # A separator that only needs the audio (not the transcriber's work) starts now and runs while
+                # the words are being fetched, so its time is hidden behind the slower of the two.
+                early: ThreadPoolExecutor | None = None
+                started: Future[Diarization] | None = None
+                if diarizer is not None and getattr(diarizer, "independent", False):
+                    early = ThreadPoolExecutor(max_workers=1, thread_name_prefix="separate")
+                    started = early.submit(diarizer.diarize, path)
+                try:
+                    transcription = self._stage(
+                        job, "transcribing", lambda: self.provider.transcriber.transcribe(path)
+                    )
                     self._check(lost)
+
+                    diarization: Diarization | None = None
+                    if diarizer is not None:
+                        pending = started
+                        diarization = self._stage(
+                            job,
+                            "diarizing",
+                            lambda: pending.result() if pending is not None else diarizer.diarize(path),
+                        )
+                        self._check(lost)
+                finally:
+                    if early is not None:
+                        early.shutdown(wait=False, cancel_futures=True)
                 turns = list(diarization.turns) if diarization else []
                 # A label that is not one voice (Google's, across several 55-second pieces) is never matched
                 # to a named person: a wrong name is worse than "Speaker N".

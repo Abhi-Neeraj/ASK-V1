@@ -57,6 +57,9 @@ bool moveFile(const char* fromDir, const char* name, const char* toDir);
 bool renameFile(const char* dir, const char* from, const char* to);
 // Removes the file and checks it is gone.
 bool removeFile(const char* dir, const char* name);
+// Removes every part this firmware recognises in `dir` (a file with another name is left alone). Returns how many
+// were removed. For the serial `clear waiting` command; not while recording.
+uint32_t removeAll(const char* dir);
 bool exists(const char* dir, const char* name);
 // Counts as last tallied (updated whenever the queue changes), cheap to read.
 uint32_t pendingCount();
