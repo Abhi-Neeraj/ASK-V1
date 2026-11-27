@@ -85,6 +85,21 @@ def test_silence_has_no_speech() -> None:
     assert speech_regions(numpy.zeros(10, dtype=numpy.float32)) == []
 
 
+def test_quiet_speech_on_a_constant_offset_is_still_speech() -> None:
+    # What the locket's microphone gives: an offset (about 1,400) much louder than the voice on top of it.
+    voice = numpy.concatenate([quiet(1.0), speech(2.0, level=150.0), quiet(1.0), speech(1.0, level=150.0)])
+    background = numpy.random.default_rng(3).normal(0.0, 4.0, len(voice)).astype(numpy.float32)
+    signal = voice + background + 1400.0
+    regions = speech_regions(signal)
+    assert len(regions) == 2
+    assert 0.8 <= regions[0][0] / RATE <= 1.1 and 2.9 <= regions[0][1] / RATE <= 3.2
+
+
+def test_a_constant_hum_with_no_voice_is_not_speech() -> None:
+    hum = numpy.random.default_rng(4).normal(0.0, 30.0, 4 * RATE).astype(numpy.float32) + 1400.0
+    assert speech_regions(hum) == []
+
+
 def test_windows_with_the_same_voice_are_one_group_and_far_apart_voices_are_two() -> None:
     rng = numpy.random.default_rng(1)
     a, b = numpy.array([1.0, 0.0, 0.0, 0.0]), numpy.array([0.0, 1.0, 0.0, 0.0])

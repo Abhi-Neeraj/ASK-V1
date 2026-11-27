@@ -96,9 +96,13 @@ def speech_regions(signal: Any) -> list[tuple[int, int]]:
     if count == 0:
         return []
     frames = numpy.asarray(signal[: count * frame], dtype=numpy.float64).reshape(count, frame)
+    # A small microphone often sits on a constant offset (the locket's is about 1,400 on the 16-bit scale,
+    # louder than its quiet speech), so measure each frame around its own average or it hides every voice.
+    frames = frames - frames.mean(axis=1, keepdims=True)
     level = 20.0 * numpy.log10(numpy.sqrt((frames**2).mean(axis=1)) / 32768.0 + 1e-9)
     floor, ceiling = float(numpy.percentile(level, 10)), float(numpy.percentile(level, 95))
-    threshold = max(floor + 10.0, ceiling - 25.0, -50.0)
+    # -62 dBFS, not louder: the locket's microphone is quiet (its speech peaks near -40 dBFS in a room).
+    threshold = max(floor + 10.0, ceiling - 25.0, -62.0)
     active = level > threshold
 
     runs: list[list[int]] = []
