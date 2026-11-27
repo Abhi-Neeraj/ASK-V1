@@ -35,12 +35,24 @@ MODEL_FILE = "wespeaker_en_voxceleb_CAM++.onnx"
 SAMPLE_RATE = 16_000
 FEATURE_BINS = 80
 MIN_SAMPLES = SAMPLE_RATE // 2  # less than half a second is too little to hear a voice in
-MAX_BATCH = 16
+MAX_BATCH = 4  # windows run through the model together; fewer at once keeps the memory peak low
 
 WINDOW_MS = 1500  # how much speech one voice print is taken from
 HOP_MS = 750
 MIN_WINDOW_MS = 600
 MIN_TURN_MS = 700
+
+
+def memory_in_use() -> str:
+    """This process's memory now and at its peak, for the log (Linux only; empty elsewhere)."""
+    try:
+        values = {}
+        for line in Path("/proc/self/status").read_text(encoding="ascii").splitlines():
+            if line.startswith(("VmRSS:", "VmHWM:")):
+                values[line.split(":")[0]] = int(line.split()[1]) // 1024
+        return f", memory {values['VmRSS']} MB (peak {values['VmHWM']} MB)"
+    except (OSError, KeyError, ValueError):
+        return ""
 
 
 def model_path(settings: Settings) -> Path:
@@ -144,6 +156,10 @@ class OnnxEmbedder:
                 options = onnxruntime.SessionOptions()
                 options.intra_op_num_threads = self._settings.ai_cpu_threads or 1
                 options.inter_op_num_threads = 1
+                # A small server has 512 MB for everything: no memory arena (it keeps what the largest batch
+                # needed) and no pre-planned memory pattern.
+                options.enable_cpu_mem_arena = False
+                options.enable_mem_pattern = False
                 try:
                     self._session = onnxruntime.InferenceSession(
                         str(model_path(self._settings)), options, providers=["CPUExecutionProvider"]
@@ -309,11 +325,12 @@ class OnnxClusteringDiarizer:
             labels = group_windows(vectors, self._settings.speaker_onnx_cluster_distance)
             turns = _turns_from_windows(windows, labels)
         logger.info(
-            "separated speakers: %.1f s of audio, %d windows, %d turns, %.1f s",
+            "separated speakers: %.1f s of audio, %d windows, %d turns, %.1f s%s",
             len(signal) / SAMPLE_RATE,
             len(windows),
             len(turns),
             time.monotonic() - began,
+            memory_in_use(),
         )
         return Diarization(turns=tuple(turns), model=self.model, model_version="1")
 

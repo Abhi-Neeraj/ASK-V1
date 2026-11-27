@@ -73,7 +73,7 @@ TRUNCATED_NOTE_NO_TIME = "\n\n(Note: this recording is very long, so only its fi
 PIECE_SECONDS = 10  # about this long, each cut moved to the quietest moment so a word is not cut in half
 SPLIT_SEARCH_SECONDS = 1.5  # how far either side of the target a quieter moment is looked for
 MIN_LAST_PIECE_SECONDS = 2.0  # a shorter tail is left on the piece before it
-MAX_PARALLEL_REQUESTS = 32
+MAX_PARALLEL_REQUESTS = 8  # a 512 MB server cannot hold more requests in flight than this
 
 
 def split_points(samples: Any, rate: int) -> list[int]:
