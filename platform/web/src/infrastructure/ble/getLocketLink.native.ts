@@ -43,6 +43,7 @@ class BlePlxLocketLink implements LocketLink {
   private readonly manager = new BleManager();
   private deviceId: string | null = null;
   private monitors: Subscription[] = [];
+  private quickWrites: boolean | null = null;
 
   private requireDevice(): string {
     if (!this.deviceId) throw new Error("Not connected to a locket.");
@@ -92,6 +93,7 @@ class BlePlxLocketLink implements LocketLink {
     const problem = await this.bluetoothOn();
     if (problem) throw new Error(problem);
     await this.manager.stopDeviceScan().catch(() => undefined);
+    this.quickWrites = null;
     if (await this.manager.isDeviceConnected(id)) {
       this.deviceId = id;
       return;
@@ -111,6 +113,7 @@ class BlePlxLocketLink implements LocketLink {
     this.monitors = [];
     if (this.deviceId) await this.manager.cancelDeviceConnection(this.deviceId).catch(() => undefined);
     this.deviceId = null;
+    this.quickWrites = null;
   }
 
   onDisconnected(listener: () => void): () => void {
@@ -135,13 +138,25 @@ class BlePlxLocketLink implements LocketLink {
     return text(await this.read(LOCKET_UUIDS.bondProof)).trim();
   }
 
-  async send(command: string): Promise<void> {
-    await this.manager.writeCharacteristicWithResponseForDevice(
-      this.requireDevice(),
-      LOCKET_UUIDS.service,
-      LOCKET_UUIDS.control,
-      toBase64(new TextEncoder().encode(command)),
-    );
+  /** Whether the locket's CONTROL characteristic takes writes without a reply (a locket flashed before 2026-11-22 does not). */
+  private async allowsQuickWrites(): Promise<boolean> {
+    if (this.quickWrites === null) {
+      const list = await this.manager.characteristicsForDevice(this.requireDevice(), LOCKET_UUIDS.service);
+      const control = list.find((c) => c.uuid.toLowerCase() === LOCKET_UUIDS.control.toLowerCase());
+      this.quickWrites = Boolean(control?.isWritableWithoutResponse);
+    }
+    return this.quickWrites;
+  }
+
+  async send(command: string, options: { quick?: boolean } = {}): Promise<void> {
+    const value = toBase64(new TextEncoder().encode(command));
+    const device = this.requireDevice();
+    // A confirmation or a resend request is not answered by the locket: send it without waiting for a reply.
+    if (options.quick && (await this.allowsQuickWrites())) {
+      await this.manager.writeCharacteristicWithoutResponseForDevice(device, LOCKET_UUIDS.service, LOCKET_UUIDS.control, value);
+      return;
+    }
+    await this.manager.writeCharacteristicWithResponseForDevice(device, LOCKET_UUIDS.service, LOCKET_UUIDS.control, value);
   }
 
   private monitor(characteristic: string, listener: (bytes: Uint8Array) => void): () => void {
