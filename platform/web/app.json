@@ -33,7 +33,6 @@
           "faceIDPermission": "Allow ASK to unlock your protected local voice profile."
         }
       ],
-      "onnxruntime-react-native",
       "expo-status-bar",
       "expo-asset",
       "expo-sharing",
@@ -50,6 +49,13 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "c694180c-9a21-4de3-b80e-2becb601b047"
+      }
+    },
+    "owner": "abhinav_2006"
   }
 }
