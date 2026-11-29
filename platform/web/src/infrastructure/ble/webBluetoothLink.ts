@@ -13,6 +13,7 @@
 // NOT RUN where this was written against a real locket: tested with a fake browser Bluetooth only.
 import type { FoundLocket, LocketLink } from "@/domain/locket/link";
 import { LOCKET_UUIDS } from "@/domain/locket/uuids";
+import { BOND_RETRY_DELAY_MS, bondWithRetry, OperationQueue, SLOW_OPERATION_TIMEOUT_MS } from "@/infrastructure/ble/operationQueue";
 
 // The few parts of the browser's Bluetooth API this file uses (TypeScript has no built-in types for it).
 type ValueEvent = { target: unknown };
@@ -43,9 +44,6 @@ export type WebBluetooth = {
   getAvailability?(): Promise<boolean>;
 };
 
-// Reads and writes get a few seconds; connecting, and a read that makes the system ask for a code, wait for a person.
-const OPERATION_TIMEOUT_MS = 15_000;
-const SLOW_OPERATION_TIMEOUT_MS = 120_000;
 const PICK_AGAIN = "Open Lockets and press Find lockets nearby to choose the locket in this browser tab.";
 const text = (view: DataView) => new TextDecoder().decode(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
 const bytes = (view: DataView) => new Uint8Array(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength));
@@ -54,7 +52,7 @@ export class WebBluetoothLocketLink implements LocketLink {
   private readonly known = new Map<string, WebBluetoothDevice>();
   private device: WebBluetoothDevice | null = null;
   private chars = new Map<string, WebBluetoothCharacteristic>();
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly queue = new OperationQueue();
   private readonly bondRetryMs: number;
 
   constructor(
@@ -63,31 +61,7 @@ export class WebBluetoothLocketLink implements LocketLink {
     private readonly mayOpenChooser: () => boolean,
     options: { bondRetryMs?: number } = {},
   ) {
-    this.bondRetryMs = options.bondRetryMs ?? 1500;
-  }
-
-  /**
-   * Runs Bluetooth operations one after another. An operation that never answers (a write the radio dropped) gives up
-   * after `timeoutMs`, so it can never hold every later read and confirmation back for ever.
-   */
-  private run<T>(operation: () => Promise<T>, timeoutMs = OPERATION_TIMEOUT_MS): Promise<T> {
-    const guarded = () =>
-      new Promise<T>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("The locket did not answer in time.")), timeoutMs);
-        operation().then(
-          (value) => {
-            clearTimeout(timer);
-            resolve(value);
-          },
-          (error: unknown) => {
-            clearTimeout(timer);
-            reject(error);
-          },
-        );
-      });
-    const next = this.queue.then(guarded, guarded);
-    this.queue = next.catch(() => undefined);
-    return next;
+    this.bondRetryMs = options.bondRetryMs ?? BOND_RETRY_DELAY_MS;
   }
 
   private characteristic(uuid: string): WebBluetoothCharacteristic {
@@ -145,7 +119,7 @@ export class WebBluetoothLocketLink implements LocketLink {
   async connect(id: string): Promise<void> {
     const device = this.known.get(id);
     if (!device?.gatt) throw new Error(`This browser tab does not know that locket yet. ${PICK_AGAIN}`);
-    await this.run(async () => {
+    await this.queue.run(async () => {
       const server = await device.gatt!.connect();
       const service = await server.getPrimaryService(LOCKET_UUIDS.service);
       const chars = new Map<string, WebBluetoothCharacteristic>();
@@ -180,27 +154,22 @@ export class WebBluetoothLocketLink implements LocketLink {
   }
 
   async readInfo(): Promise<string> {
-    return this.run(async () => text(await this.characteristic(LOCKET_UUIDS.info).readValue()));
+    return this.queue.run(async () => text(await this.characteristic(LOCKET_UUIDS.info).readValue()));
   }
 
   async readNonce(): Promise<Uint8Array> {
-    return this.run(async () => bytes(await this.characteristic(LOCKET_UUIDS.pairNonce).readValue()));
+    return this.queue.run(async () => bytes(await this.characteristic(LOCKET_UUIDS.pairNonce).readValue()));
   }
 
   async bond(): Promise<void> {
     // BOND_PROOF needs an authenticated link: reading it makes the browser (or Windows) ask for the code. If the
     // first read fails while the pairing is still settling, try once more; a second failure means a wrong code
     // or a cancelled box, and pairing starts again with a new code.
-    try {
-      await this.readProof();
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, this.bondRetryMs));
-      await this.readProof();
-    }
+    await bondWithRetry({ attempt: () => this.readProof(), delayMs: this.bondRetryMs });
   }
 
   async readProof(): Promise<string> {
-    return this.run(
+    return this.queue.run(
       async () => text(await this.characteristic(LOCKET_UUIDS.bondProof).readValue()).trim(),
       SLOW_OPERATION_TIMEOUT_MS,
     );
@@ -208,7 +177,7 @@ export class WebBluetoothLocketLink implements LocketLink {
 
   async send(command: string, options: { quick?: boolean } = {}): Promise<void> {
     const data = new TextEncoder().encode(command);
-    await this.run(() => {
+    await this.queue.run(() => {
       const control = this.characteristic(LOCKET_UUIDS.control);
       // Without a reply when the locket allows it (a locket flashed before 2026-11-22 does not: it is told with one).
       if (options.quick && control.properties?.writeWithoutResponse && control.writeValueWithoutResponse) {
@@ -226,7 +195,7 @@ export class WebBluetoothLocketLink implements LocketLink {
     };
     characteristic.addEventListener("characteristicvaluechanged", handler);
     // A failure here means the link dropped; onDisconnected reports that.
-    void this.run(() => characteristic.startNotifications()).catch(() => undefined);
+    void this.queue.run(() => characteristic.startNotifications()).catch(() => undefined);
     return () => characteristic.removeEventListener("characteristicvaluechanged", handler);
   }
 

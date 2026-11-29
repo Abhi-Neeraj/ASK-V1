@@ -1,5 +1,5 @@
 import React from "react";
-import { Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { CONSENT_STATEMENT, SAMPLE_ADVICE } from "@/application/voiceConsent";
 import { formatDate } from "@/application/labels";
@@ -17,6 +17,7 @@ import {
   startRecording,
   toSample,
 } from "@/infrastructure/audio/voiceSample";
+import { websiteUrl } from "@/config/website";
 import type { PersonOut } from "@/infrastructure/api/types";
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
@@ -214,7 +215,17 @@ export default function People() {
                 ) : canRecord() ? (
                   <Button label="Record a sample" loading={working} disabled={recording !== null} onPress={() => void startMic(p)} />
                 ) : (
-                  <Text style={uiText.muted}>Open ASK in a web browser (Chrome) on a phone or computer to record a sample.</Text>
+                  <>
+                    <Text style={uiText.muted}>
+                      Voice samples are recorded in the phone's web browser (Chrome), where ASK is the same as here. Sign in
+                      there, open People, and record.
+                    </Text>
+                    <Button
+                      label="Open ASK in the browser to record"
+                      kind="secondary"
+                      onPress={() => void Linking.openURL(websiteUrl("/people")).catch(() => setError("The browser could not be opened."))}
+                    />
+                  </>
                 )}
                 {canPickFile() && !mine ? (
                   <Button

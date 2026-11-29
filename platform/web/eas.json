@@ -1,10 +1,17 @@
 {
-  "cli": { "version": ">= 16.0.0" },
+  "cli": {
+    "version": ">= 16.0.0"
+  },
   "build": {
     "preview": {
       "distribution": "internal",
-      "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_URL": "https://ask-api-uaq9.onrender.com" }
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://ask-api-uaq9.onrender.com",
+        "EXPO_PUBLIC_WEBSITE_URL": "https://ask-app-tau.vercel.app"
+      }
     }
   }
 }
